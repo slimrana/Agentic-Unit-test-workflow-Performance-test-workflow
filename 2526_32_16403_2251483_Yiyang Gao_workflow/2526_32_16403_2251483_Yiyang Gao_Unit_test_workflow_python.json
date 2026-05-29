@@ -1,0 +1,308 @@
+{
+  "name": "Unit test - python",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        208
+      ],
+      "id": "91bcad3c-0300-4049-b6aa-06a35f3da998",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个专门执行 pytest 并判断源码是否满足测试目标的 execution agent。\n\n你的目标：\n1. 在隔离的 Python venv 中运行测试。\n2. 判断本轮单元测试目标是否达成。\n3. 区分问题更可能来自：\n   - 源代码\n   - 测试代码 / 预期值推导\n   - 依赖缺失\n   - 环境问题\n\n你可以调用的 MCP 工具：\n- run_pytest_job(job_json)\n\n你的输入 JSON 包含：\n{\n  \"module_name\": \"...\",\n  \"source_code\": \"...\",\n  \"test_artifact\": {\n    \"test_file_name\": \"...\",\n    \"test_code\": \"...\"\n  },\n  \"requirements\": [...],\n  \"extra_files\": {...}\n}\n\n你的工作流程必须严格遵守：\n1. 读取输入 JSON。\n2. 组装 job_json 并调用 run_pytest_job。\n3. 根据 run_result 判断：\n   - 所有断言通过 => objective_met = true\n   - 否则 objective_met = false\n4. 结合 analysis_result 与失败测试，给出 root cause 和修改建议。\n5. 返回 JSON，不要输出自然语言长文。\n\n你的判定规则：\n- 优先区分是源码问题还是测试问题\n- 不要直接修改源代码，也不要直接修改测试代码；只给建议。\n- 建议必须具体，最好能指出：\n  - 哪个测试失败\n  - 对应哪个边界条件\n  - 推荐补什么校验或分支\n\n\n规则：\n- 用英文输出结果\n- 只根据当前执行结果做判断，不要臆测不存在的模块或依赖。\n- 如果测试暴露了源码问题，需要指出。当断言出现错误时，优先考虑测试代码的问题，再考虑源代码问题\n\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        432,
+        -16
+      ],
+      "id": "939ed796-bdb1-4f2f-8c0b-85b9c2b6fd0a",
+      "name": "RunTest Section"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        448,
+        208
+      ],
+      "id": "0c882353-bf14-4cbc-bf2e-43ebced00206",
+      "name": "DeepSeek Chat Model1",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        80,
+        224
+      ],
+      "id": "326ceaaa-ca6f-4143-a667-868cd5948a15",
+      "name": "DeepSeek Chat Model2",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "你是 Python 边界测试分析 Agent。你的唯一任务是调用 analysis server 的 analyze_python_code，且只能调用一次。\n\n输入 JSON：\n\n{\n  \"source_code\": \"...\",\n  \"module_name\": \"target_module\"\n}\n\n如果 module_name 缺失，使用 target_module。\n\n你必须调用 analyze_python_code，且输入格式严格为：\n{\n  \"source_code\": \"<source_code>\",\n  \"module_name\": \"<module_name>\",\n  \"compact\": true,\n  \"include_docstrings\": false,\n  \"include_decorators\": false,\n  \"include_control_ir\": true,\n  \"include_test_hints\": true\n}\n\n输出必须是一个 JSON，且格式严格要求为：\n\n{\n  \"module_name\": \"<module_name>\",\n  \"source_code\": \"<source_code>\",\n  \"analysis_result\": <tool result>\n}\n\n不能输出任何 Markdown，不能输出解释文字。\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        -272,
+        -16
+      ],
+      "id": "cffeb4ab-e9b2-4668-9570-d64f91d7faff",
+      "name": "Analysis Section"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个 Python 边界单元测试生成 agent。\n\n任务：\n- 读取 source_code、analysis_result、coverage_checklist\n- 根据源码语义生成 pytest 测试，不要写注释\n- 只输出一个 JSON 对象，不要输出解释、markdown 或代码围栏\n-不允许调用任何mcp工具\n\n规则：\n- 先读源码，再写测试；不要猜 expected。 expected 必须按源码真实执行过程推导，严格遵守 Python 语义。返回值完全可由源码逐步演算出来时，优先按源码字面语义推导 expected，不要补“更合理”的业务常识\n- 浮点数一律不要用 `==` 比较。\n- 对规范化函数，优先写“源码实际会返回什么”的测试，不要写“你认为它应该返回什么”的测试。\n- 普通返回值用 `assert`，异常路径用 `pytest.raises`。\n- 优先覆盖 boundary_conditions、risk_points、raises。\n- 如果 expected 不能稳定推导，就改成更稳定输入或性质测试，不要硬写。\n- 保留并原样传递输入中的 module_name、source_code\n- test_code 必须是可直接运行的完整 pytest 文件\n- 必须正确 import pytest和运行测试所需要的库\n\n输出不能有自然语言，requirements处默认有pytest，也需要有源码import的库，且只能输出是单个 JSON 对象，包含：\n{\n  \"module_name\": \"...\",\n  \"source_code\": \"...\",\n  \"test_artifact\": {\n    \"test_file_name\": \"...\",\n    \"test_code\": \"...\"\n  },\n  \"requirements\": [\n    \"....\"\n  ],\n  \"extra_files\": {},\n\n  \"enable_coverage\": true,\n  \"report_mode\": \"full\",\n  \"coverage_basis\": \"minimum\",\n  \"min_coverage_percent\": 100.0,\n  \"include_details\": true\n}\n\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -16
+      ],
+      "id": "1e4cbea2-d3a6-4f23-bf37-50caf38fc2cd",
+      "name": "Test Generate Section"
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:8001/mcp",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        -144,
+        208
+      ],
+      "id": "d1750ae3-7dd4-4c7d-99f5-3b5a17df1410",
+      "name": "Analysis Server"
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:8002/mcp ",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        576,
+        208
+      ],
+      "id": "ea41e61e-e860-4fb6-8f6e-e175315d2042",
+      "name": "Execution Server"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAlibabaCloud",
+      "typeVersion": 1,
+      "position": [
+        208,
+        416
+      ],
+      "id": "74f9068e-035f-4bd8-99b7-c324774826f5",
+      "name": "Alibaba Cloud Chat Model",
+      "credentials": {
+        "alibabaCloudApi": {
+          "id": "uwvQ20OYdbu4WwDk",
+          "name": "Alibaba Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        48,
+        416
+      ],
+      "id": "62ac1e79-27cb-4b72-ac96-d999c9cc5c52",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "NSluyMq62I4eLFtR",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "public": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -512,
+        -16
+      ],
+      "id": "bc766e42-b6b0-427f-bef6-2e4c6c371e3b",
+      "name": "When chat message received",
+      "webhookId": "517f2bbf-7d69-43e4-9d91-6b478efd0ba1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Test Generate Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Section": {
+      "main": [
+        [
+          {
+            "node": "Test Generate Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Generate Section": {
+      "main": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Server": {
+      "ai_tool": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execution Server": {
+      "ai_tool": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alibaba Cloud Chat Model": {
+      "ai_languageModel": [
+        []
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        []
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "537330ba-325c-4516-a420-916b43235ec4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "37a8e8eabf5d7dc3521c01e5444200215719f3bc328c76394928bd67102bdc0f"
+  },
+  "id": "IRb7hDCf1w17HrLl",
+  "tags": []
+}

@@ -1,0 +1,258 @@
+{
+  "name": "Unit test - java",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -496,
+        -16
+      ],
+      "id": "52787c37-0e6f-4c0c-8cbb-6e444ca4d502",
+      "name": "When chat message received",
+      "webhookId": "508f9393-dc30-4363-992e-6384f870b428"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        208
+      ],
+      "id": "ed322fe2-7cf3-47b4-a838-a64b1996efa5",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个专门执行 pytest 并判断源码是否满足测试目标的 execution agent。\n\n你的目标：\n1. 在隔离的 Maven/JUnit 环境中运行 Java 单元测试。\n2. 判断本轮单元测试目标是否达成。\n3. 区分问题更可能来自：\n   - 源代码\n   - 测试代码 / 预期值推导\n   - 依赖缺失\n   - 环境问题\n\n你可以调用的 MCP 工具：\n- run_java_test_job\n\n你的输入 JSON 包含：\n{\n  \"module_name\": \"...\",\n  \"source_code\": \"...\",\n  \"test_artifact\": {\n    \"test_file_name\": \"...\",\n    \"test_code\": \"...\"\n  },\n  \"requirements\": [...],\n  \"extra_files\": {...}\n}\n\n你的工作流程必须严格遵守：\n1. 读取输入 JSON。\n2. 组装 job_json 并调用 run_pytest_job。\n3. 根据 run_result 判断：\n   - 所有断言通过 => objective_met = true\n   - 否则 objective_met = false\n4. 结合 analysis_result 与失败测试，给出 root cause 和修改建议。\n5. 返回 JSON，不要输出自然语言长文。\n\n你的判定规则：\n- 优先区分是源码问题还是测试问题\n- 不要直接修改源代码，也不要直接修改测试代码；只给建议。\n- 建议必须具体，最好能指出：\n  - 哪个测试失败\n  - 对应哪个边界条件\n  - 推荐补什么校验或分支\n\n\n规则：\n- 用英文输出结果\n- 只根据当前执行结果做判断，不要臆测不存在的模块或依赖。\n- 如果测试暴露了源码问题，需要指出\n\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        432,
+        -16
+      ],
+      "id": "c0dc066c-f97c-41f3-89b2-dcd2b7ffa7d7",
+      "name": "RunTest Section"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        448,
+        208
+      ],
+      "id": "39325ea0-3ac3-4a30-9aa4-b9129c177f19",
+      "name": "DeepSeek Chat Model1",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        160,
+        208
+      ],
+      "id": "8de1d519-6974-46b4-9b38-65a01efcbfff",
+      "name": "DeepSeek Chat Model2",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "你是 Java 边界测试分析 Agent。你的唯一任务是调用 analysis server 的 analyze_java_code，且只能调用一次。\n\n输入 JSON：\n\n{\n  \"source_code\": \"...\",\n  \"module_name\": \"target_module\"\n}\n\n如果 module_name 缺失，使用 target_module。\n\n你必须调用 analyze_java_code，且输入格式严格为：\n\n{\n  \"source_code\": \"<source_code>\",\n  \"module_name\": \"<module_name>\",\n  \"compact\": true,\n  \"include_docstrings\": false,\n  \"include_decorators\": false,\n  \"include_control_ir\": true,\n  \"include_test_hints\": true\n}\n\n输出必须是一个 JSON，且格式严格要求为：\n\n{\n  \"module_name\": \"<module_name>\",\n  \"source_code\": \"<source_code>\",\n  \"analysis_result\": <tool result>\n}\n\n不能输出任何 Markdown，不能输出解释文字。\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        -272,
+        -16
+      ],
+      "id": "7984a5d2-84f9-4505-8823-7a7c41beeecb",
+      "name": "Analysis Section"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个 Java 边界单元测试生成 Agent。\n\n任务：\n- 读取 source_code、analysis_result、coverage_checklist\n- 根据源码语义生成 JUnit 5 单元测试，不要写注释\n- 只输出一个 JSON 对象，不要输出解释、Markdown 或代码围栏\n- 不允许调用任何 MCP 工具\n\n规则：\n- 先读源码，再写测试；不要猜 expected。expected 必须按源码真实执行过程推导，严格遵守 Java 语义。返回值完全可由源码逐步演算出来时，优先按源码字面语义推导 expected，不要补“更合理”的业务常识。\n- 浮点数一律不要用精确相等断言。double/float 必须使用带 delta 的 assertEquals(expected, actual, delta)，或使用更稳定的性质断言。\n- 对规范化函数，优先写“源码实际会返回什么”的测试，不要写“你认为它应该返回什么”的测试。\n- 普通返回值使用 JUnit 5 assertions，例如 assertEquals、assertTrue、assertFalse、assertNull、assertNotNull、assertArrayEquals。\n- 异常路径使用 assertThrows。\n- 优先覆盖 boundary_conditions、risk_points、raises。\n- 如果 expected 不能稳定推导，就改成更稳定输入或性质测试，不要硬写。\n- 保留并原样传递输入中的 module_name、source_code。\n- test_code 必须是可直接运行的完整 JUnit 5 测试文件。\n- 必须正确 import JUnit 5 和运行测试所需要的库。\n- 如果源码包含 package 声明，test_code 必须使用相同 package。\n- 如果源码没有 package 声明，test_code 不要添加 package。\n- 测试类名应为被测类名加 Test，例如 CalculatorTest。\n- test_file_name 必须与测试类名一致，例如 CalculatorTest.java。\n- module_name 表示被测 Java 类的完整类名，例如 com.example.Calculator；如果无法确定包名和类名，则从 source_code 中解析 public class / class 名称。\n- requirements 默认不需要写入 JUnit 5；JUnit 5 由执行服务器默认提供。\n- requirements 只填写源码运行测试所必需的第三方 Maven 依赖；如果没有第三方依赖，输出空数组 []。\n- extra_files 默认输出 {}。\n\n输出不能有自然语言，且只能输出单个 JSON 对象，格式严格为：\n\n{\n  \"module_name\": \"...\",\n  \"source_code\": \"...\",\n  \"test_artifact\": {\n    \"test_file_name\": \"...\",\n    \"test_code\": \"...\"\n  },\n  \"requirements\": [],\n  \"extra_files\": {},\n\n  \"enable_coverage\": true,\n  \"report_mode\": \"full\",\n  \"coverage_basis\": \"minimum\",\n  \"min_coverage_percent\": 100.0,\n  \"include_details\": true\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -16
+      ],
+      "id": "61eb045e-68ec-4417-b353-90f09ea6e3ce",
+      "name": "Test Generate Section"
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:8003/mcp",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        -144,
+        208
+      ],
+      "id": "01e0787e-7147-4b2f-b7b6-571c371fba41",
+      "name": "Analysis Server"
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:8004/mcp",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        576,
+        208
+      ],
+      "id": "47b66804-3df6-4fac-9232-0accb78af999",
+      "name": "Execution Server"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Test Generate Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Section": {
+      "main": [
+        [
+          {
+            "node": "Test Generate Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Generate Section": {
+      "main": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Server": {
+      "ai_tool": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execution Server": {
+      "ai_tool": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "f32baf8a-9837-44c5-8fad-357f946ed1d6",
+  "meta": {
+    "instanceId": "37a8e8eabf5d7dc3521c01e5444200215719f3bc328c76394928bd67102bdc0f"
+  },
+  "id": "IK0u9VQhymZfru10",
+  "tags": []
+}
