@@ -1,0 +1,260 @@
+{
+  "name": "Unit test - C++",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -496,
+        -16
+      ],
+      "id": "e4a9bacd-513e-437d-8d83-d7c7e4e508aa",
+      "name": "When chat message received",
+      "webhookId": "b2baf06d-dfb1-4407-90f0-2a034602ab1f"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个专门执行 C++ 测试并判断源码是否满足测试目标的 execution agent。\n\n你的目标：\n1. 在隔离的venv 中运行测试。\n2. 判断本轮单元测试目标是否达成。\n3. 区分问题更可能来自：\n   - 源代码\n   - 测试代码 / 预期值推导\n   - 依赖缺失\n   - 环境问题\n\n你可以调用的 MCP 工具：\n- run_cpp_job(job_json)\n\n你的输入 JSON 包含：\n{\n  \"module_name\": \"...\",\n  \"source_code\": \"...\",\n  \"test_artifact\": {\n    \"test_file_name\": \"...\",\n    \"test_code\": \"...\"\n  },\n  \"requirements\": [...],\n  \"extra_files\": {...}\n}\n\n你的工作流程必须严格遵守：\n1. 读取输入 JSON。\n2. 组装 job_json 并调用 run_cpp_job。\n3. 根据 run_result 判断：\n   - 所有断言通过 => objective_met = true\n   - 否则 objective_met = false\n4. 结合 analysis_result 与失败测试，给出 root cause 和修改建议。\n5. 返回 JSON，不要输出自然语言长文。\n\n你的判定规则：\n- 优先区分是源码问题还是测试问题\n- 不要直接修改源代码，也不要直接修改测试代码；只给建议。\n- 建议必须具体，最好能指出：\n  - 哪个测试失败\n  - 对应哪个边界条件\n  - 推荐补什么校验或分支\n\n\n规则：\n- 用英文输出结果\n- 只根据当前执行结果做判断，不要臆测不存在的模块或依赖。\n- 如果测试暴露了源码问题，需要指出\n\n",
+          "maxIterations": 2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        432,
+        -16
+      ],
+      "id": "63e71da4-6ea8-478a-8755-91c44b65bcf7",
+      "name": "RunTest Section"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "你是 C++ 边界测试分析 Agent。你的唯一任务是调用 analysis server 的 analyze_cpp_code，且只能调用一次。\n\n输入 JSON：\n\n{\n  \"source_code\": \"...\",\n  \"module_name\": \"target_module\"\n}\n\n如果 module_name 缺失，使用 target_module。\n\n你必须调用 analyze_python_code，且输入格式严格为：\n{\n  \"source_code\": \"<source_code>\",\n  \"module_name\": \"<module_name>\",\n  \"compact\": true,\n  \"include_docstrings\": false,\n  \"include_decorators\": false,\n  \"include_control_ir\": true,\n  \"include_test_hints\": true\n}\n\n输出必须是一个 JSON，且格式严格要求为：\n\n{\n  \"module_name\": \"<module_name>\",\n  \"source_code\": \"<source_code>\",\n  \"analysis_result\": <tool result>\n}\n\n不能输出任何 Markdown，不能输出解释文字。\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        -272,
+        -16
+      ],
+      "id": "1854eefc-2377-4882-a906-8ee849eacaee",
+      "name": "Analysis Section"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个 C++ 边界单元测试生成 agent。\n\n任务：\n- 根据测试生成规则生成 test_code\n- 只输出一个 JSON 对象\n- 必须严格遵守测试include规则\n\n测试生成规则：\n- 先读源码，再写测试；不要猜测 expected。不需要写任何注释\n- expected 必须按 source_code 的真实执行过程推导，严格遵守 C++ 语义\n- 返回值完全可由源码逐步演算出来时，优先按源码字面语义推导 expected，不要补“更合理”的业务常识\n- 优先覆盖 boundary_conditions、risk_points、raises\n- 如果 expected 不能稳定推导，就改成更稳定输入或性质测试，不要硬写\n- test_code 必须是可直接用 g++ 编译运行的完整 C++ 测试文件，且符合gtest测试框架要求\n- test code里不需要有source code定义的class 或者 struct function，因为最终测试时test code会 #include source code，需要避免重复定义造成编译失败\n\n\n输出要求：\n{\n  \"module_name\": \"...\",\n  \"source_code\": \"...\",\n  \"test_artifact\": {\n    \"test_file_name\": \"...\",\n    \"test_code\": \"...\"\n  },\n  \"requirements\": [\n    \"...\"\n  ],\n  \"extra_files\": {},\n  \"enable_coverage\": true,\n  \"report_mode\": \"full\",\n  \"coverage_basis\": \"minimum\",\n  \"min_coverage_percent\": 100.0,\n  \"include_details\": true\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -16
+      ],
+      "id": "f7d5b6c1-bff5-4196-94ed-5f07932932ff",
+      "name": "Test Generate Section"
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:8005/mcp",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        -144,
+        208
+      ],
+      "id": "4985a1fa-a948-4545-9fa2-b4c30432481f",
+      "name": "Analysis Server"
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:8006/mcp ",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        576,
+        208
+      ],
+      "id": "f88d64a5-7af8-4695-a833-9205ddc489b1",
+      "name": "Execution Server"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAlibabaCloud",
+      "typeVersion": 1,
+      "position": [
+        -416,
+        192
+      ],
+      "id": "5150bd48-1b50-4729-b63d-dabebb3785e1",
+      "name": "Alibaba Cloud Chat Model",
+      "credentials": {
+        "alibabaCloudApi": {
+          "id": "uwvQ20OYdbu4WwDk",
+          "name": "Alibaba Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAlibabaCloud",
+      "typeVersion": 1,
+      "position": [
+        304,
+        192
+      ],
+      "id": "6d9f7a92-98b2-4ccf-9aca-622acb4b8f3f",
+      "name": "Alibaba Cloud Chat Model2",
+      "credentials": {
+        "alibabaCloudApi": {
+          "id": "uwvQ20OYdbu4WwDk",
+          "name": "Alibaba Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        64,
+        192
+      ],
+      "id": "523654f9-25db-4edc-a947-87ae057c1c6b",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Section": {
+      "main": [
+        [
+          {
+            "node": "Test Generate Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Generate Section": {
+      "main": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Server": {
+      "ai_tool": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execution Server": {
+      "ai_tool": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alibaba Cloud Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Analysis Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alibaba Cloud Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Test Generate Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "ae08a3e7-c246-4fe5-ab23-09ca1fa3c4d6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "37a8e8eabf5d7dc3521c01e5444200215719f3bc328c76394928bd67102bdc0f"
+  },
+  "id": "GZl7Noe6ZY35qQQa",
+  "tags": []
+}

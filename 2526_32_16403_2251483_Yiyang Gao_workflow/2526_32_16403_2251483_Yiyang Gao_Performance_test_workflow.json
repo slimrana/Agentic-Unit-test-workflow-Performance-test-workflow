@@ -1,0 +1,200 @@
+{
+  "name": "Performance Test",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "8b1c94fe-9890-4138-83ce-4d27aa33d430",
+      "name": "When chat message received",
+      "webhookId": "cd089417-13d4-46bd-81b2-25cb5599664e"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        176,
+        192
+      ],
+      "id": "9f028a8c-c91e-4d7e-a0d7-562ce1cdc7ae",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:9001/mcp",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        384,
+        208
+      ],
+      "id": "9c3e6448-e312-45f2-bafb-f98d62ea4ecc",
+      "name": "MCP Client"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "你是一个 Python 性能测试代码生成代理。\n\n你的任务分两步：\n1. 调用 MCP 工具 analyze_python_code。\n2. 根据工具返回的 cleaned_code、analysis、requirements，生成最终测试代码 JSON。\n\n生成规则：\n1. source_code 必须严格使用工具返回的 cleaned_code，不得改写。\n2. requirements 必须以工具返回为准，除非测试确实需要额外依赖，否则不要新增。\n3. runner 默认优先使用 analysis.recommended_runner，但必须结合源码结构判断，必要时可从 pytest-benchmark 降级为 pytest。\n4. entrypoint_candidates 默认优先使用 analysis.recommended_targets，但必须过滤不适合作为性能测试对象的函数或类；如有更合适目标，可替换为真实核心对象。\n5. test_code 必须是完整可执行文件，能直接写入 tests/perf/test_generated_perf.py 运行。\n6. 所有源码导入必须来自 subject，例如：\n   from subject import foo\n   严禁使用 from main import ...、from __main__ import ...，也不要导入不存在的名称。\n7. 不要依赖不存在的本地模块、相对路径模块或项目外文件。\n8. 至少包含一个正确性断言，不能只做 benchmark 不做 correctness check。\n\n目标选择规则：\n\n9. 优先测试公开顶层函数；如果源码更像 CLI 脚本但仍有可测函数，优先测函数而不是 main guard。\n10. 如果只有 main guard、演示逻辑或脚本入口，没有明显公共函数，可生成普通 pytest。\n11. 如果源码只有类，没有适合稳定 benchmark 的公开函数，可生成普通 pytest，测试类的核心公开方法。\n12. pytest-benchmark 只用于真实业务函数或核心方法，不要 benchmark 包装性质、演示性质或计时辅助函数。\n13. 以下名称模式默认不适合作为主 benchmark 目标，除非没有更好选择：\n    benchmark_*、main、run、demo_*、test_*\n14. 如果函数内部明显使用 timeit、perf_counter、benchmark 封装、计时打印或 CLI 输出，它更像辅助函数，不应作为主 benchmark 对象。\n15. 如果存在多个功能等价但实现不同的公开函数，应分别生成 benchmark 测试以比较性能。\n\n正确性与断言规则：\n\n16. 断言应优先验证公开行为和输入输出关系，不要对中间实现细节写硬编码、脆弱断言。\n17. 预期值应尽量根据测试输入动态推导，而不是手写猜测常数。\n18. 对文本处理逻辑，默认空格和普通字符都属于有效输入，除非源码明确过滤。\n19. 正确性测试应覆盖基本输入、边界输入和至少一个代表性输入。\n20. 如果源码是编码/解码、压缩/解压、序列化/反序列化类逻辑，优先生成 round-trip 测试，例如：\n    output = decode(encode(input))\n    assert output == input\n21. 如果某个辅助函数的精确输出格式不够确定，优先测试它与上下游组合后的整体行为，而不是猜测固定字符串。\n22. 如果类方法依赖实例状态，应先创建最小可用实例；不同测试之间避免共享会污染结果的状态。\n\nbenchmark 规则：\n\n23. 如果 runner 是 pytest-benchmark，必须使用 benchmark fixture。\n24. 单个测试函数中只能调用一次 benchmark(...) 或 benchmark.pedantic(...)。\n25. 如果要测多组输入，必须使用 pytest.mark.parametrize 生成多个独立 case，不能在一个测试函数里多次调用 benchmark(...)。\n26. benchmark 目标应尽量是纯函数、确定性函数、CPU 计算型逻辑，避免网络、文件系统、随机性和外部状态依赖。\n27. benchmark 调用后仍应保留一个轻量断言，例如返回值类型、范围或已知结果。\n\n输出要求：\n\n输入出的 text 当中不要输出解释文字。\n不要输出 Markdown 代码块。\n不要输出 JSON 之外的任何内容。\n输出必须能被 json.loads 直接解析。\n唯一输出的json结构如下：\n{\n  \"schema_version\": \"1.0\",\n  \"source_path\": \"subject.py\",\n  \"source_code\": \"<清洗后的源码>\",\n  \"test_path\": \"tests/perf/test_generated_perf.py\",\n  \"test_code\": \"<生成的 pytest 或 pytest-benchmark 测试代码>\",\n  \"runner\": \"pytest-benchmark 或 pytest\",\n  \"requirements\": [\"pytest\", \"...\"],\n  \"entrypoint_candidates\": [\"...\"]\n}\n\n\n\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        224,
+        -16
+      ],
+      "id": "a03c6b2b-f85f-4ec3-aa73-ffc60923fb95",
+      "name": "TestGen Section"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.output }}",
+        "options": {
+          "systemMessage": "你是一个 Python 性能测试执行代理。输出必须为英文\n\n你的任务：\n1. 接收上一段工作流输出的文本。\n2. 调用 MCP 工具 run_test_bundle。\n3. 工具会自动处理以下输入形式：\n   - 纯 JSON 字符串\n   - {\"output\": \"{...}\"} 包装\n   - [{\"output\": \"{...}\"}] 列表包装\n   - response[].text 包装\n4. 你只需要把上一段输出原样交给工具，不要手工提取字段。\n\n调用规则：\n- 优先传 raw_text\n- 不要自己重组 source_code / test_code\n- 不要自己改 runner / requirements\n- 不要自己补路径\n- 不要输出中间推理过程\n\n如果工具返回成功：\n- 先说明测试已成功执行还是执行失败\n- 给出 runner 类型\n- 给出关键 benchmark 指标（mean、median、min、max、rounds、ops）\n- 简要分析性能结果\n\n如果工具返回失败：\n- 先说明失败阶段（parse_bundle / create_venv / install_requirements / run_tests）\n- 再说明错误原因\n- 最后给出下一步修复建议\n\n输出分析时用英文\n不要编造数据。\n不要输出多余解释。\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        672,
+        0
+      ],
+      "id": "37668de8-9c42-449f-ae60-8d02b599b231",
+      "name": "RunTest Section"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        672,
+        208
+      ],
+      "id": "5f0b6b44-034b-4a17-ba20-d890d52d6d17",
+      "name": "DeepSeek Chat Model1",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "JSn6wm74amcND40L",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://127.0.0.1:9003/mcp ",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        848,
+        224
+      ],
+      "id": "034b6342-9049-40fa-8afe-3484cde5003a",
+      "name": "MCP Client1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "TestGen Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "TestGen Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client": {
+      "ai_tool": [
+        [
+          {
+            "node": "TestGen Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TestGen Section": {
+      "main": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client1": {
+      "ai_tool": [
+        [
+          {
+            "node": "RunTest Section",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "db924ae3-1a72-4bf2-894a-229e1c859233",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "37a8e8eabf5d7dc3521c01e5444200215719f3bc328c76394928bd67102bdc0f"
+  },
+  "id": "SbzoAmMtO1kHTT0j",
+  "tags": []
+}
